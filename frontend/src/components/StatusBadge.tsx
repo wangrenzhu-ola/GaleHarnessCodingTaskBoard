@@ -1,17 +1,34 @@
 import type { TaskStatus } from "../types"
+import { cyberTheme } from "../theme"
 
 const labels: Record<TaskStatus, string> = {
-  in_progress: "进行中",
-  completed: "已完成",
-  failed: "失败",
-  stale: "超时",
+  in_progress: "RUNNING",
+  completed: "DONE",
+  failed: "ERROR",
+  stale: "STALE",
 }
 
-const colors: Record<TaskStatus, string> = {
-  in_progress: "#2563eb",
-  completed: "#16a34a",
-  failed: "#dc2626",
-  stale: "#d97706",
+const cyberColors: Record<TaskStatus, { bg: string; glow: string; border: string }> = {
+  in_progress: {
+    bg: "rgba(0, 255, 255, 0.15)",
+    glow: cyberTheme.neon.cyan,
+    border: cyberTheme.neon.cyan,
+  },
+  completed: {
+    bg: "rgba(0, 255, 136, 0.15)",
+    glow: cyberTheme.neon.green,
+    border: cyberTheme.neon.green,
+  },
+  failed: {
+    bg: "rgba(255, 0, 68, 0.15)",
+    glow: cyberTheme.neon.red,
+    border: cyberTheme.neon.red,
+  },
+  stale: {
+    bg: "rgba(255, 136, 0, 0.15)",
+    glow: cyberTheme.neon.orange,
+    border: cyberTheme.neon.orange,
+  },
 }
 
 interface Props {
@@ -19,17 +36,23 @@ interface Props {
 }
 
 export function StatusBadge({ status }: Props) {
+  const colors = cyberColors[status]
+
   return (
     <span
       style={{
         display: "inline-block",
-        padding: "2px 8px",
-        borderRadius: 12,
-        fontSize: 12,
-        fontWeight: 600,
-        color: "#fff",
-        backgroundColor: colors[status],
-        lineHeight: "1.4",
+        padding: "4px 10px",
+        borderRadius: 4,
+        fontSize: 11,
+        fontWeight: 700,
+        color: colors.glow,
+        backgroundColor: colors.bg,
+        border: `1px solid ${colors.border}`,
+        boxShadow: `0 0 8px ${colors.glow}40, inset 0 0 8px ${colors.glow}20`,
+        fontFamily: cyberTheme.font.mono,
+        letterSpacing: "0.1em",
+        textTransform: "uppercase",
       }}
     >
       {labels[status]}
