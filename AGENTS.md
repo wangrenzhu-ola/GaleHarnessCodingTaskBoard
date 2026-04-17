@@ -12,7 +12,7 @@ bun run dev        # 开发模式（热更新），服务端 :4321，前端 :517
 
 ## 数据文件
 
-任务事件日志：`~/.galeharness/tasks.jsonl`
+任务事件数据库：`~/.galeharness/tasks.db`（SQLite，由 GaleHarnessCLI 平台层写入，本 board 只读）
 
 ## 环境变量
 
@@ -25,4 +25,8 @@ bun run dev        # 开发模式（热更新），服务端 :4321，前端 :517
 
 - 服务端：Hono + Bun
 - 前端：React 18 + Vite 5
-- 数据：`~/.galeharness/tasks.jsonl`（只读，追加写入由 `gale-task` CLI 负责）
+- 数据：`~/.galeharness/tasks.db`（SQLite，只读）
+
+## 知识沉淀
+
+`docs/solutions/` 存放已记录的问题解决方案与最佳实践（按 category 组织，带 YAML frontmatter），涉及相关模块时可作为参考。
