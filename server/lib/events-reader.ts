@@ -1,33 +1,18 @@
-import { readFile } from "node:fs/promises"
+import { Database } from "bun:sqlite"
+import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import type { DerivedTask, MemoryEntry, TaskEvent, TaskStatus } from "../types.ts"
 
-const TASKS_JSONL = join(homedir(), ".galeharness", "tasks.jsonl")
-const STALE_HOURS = Number(process.env.BOARD_STALE_HOURS ?? "2")
+const DB_PATH = join(homedir(), ".galeharness", "tasks.db")
+const RAW_STALE_HOURS = Number(process.env.BOARD_STALE_HOURS ?? "2")
+const STALE_HOURS = Number.isFinite(RAW_STALE_HOURS) && RAW_STALE_HOURS > 0 ? RAW_STALE_HOURS : 2
 
-export async function readAndMergeTasks(): Promise<DerivedTask[]> {
-  let content: string
-  try {
-    content = await readFile(TASKS_JSONL, "utf-8")
-  } catch {
-    // File doesn't exist yet — return empty
-    return []
-  }
-
-  const lines = content.split("\n").filter((l) => l.trim().length > 0)
+export function mergeEvents(events: TaskEvent[], now?: number, staleHours?: number): DerivedTask[] {
   const eventsByTask = new Map<string, TaskEvent[]>()
 
-  for (const line of lines) {
-    let event: TaskEvent
-    try {
-      event = JSON.parse(line) as TaskEvent
-    } catch {
-      // Skip malformed lines
-      continue
-    }
+  for (const event of events) {
     if (!event.task_id || !event.event_type) continue
-
     const list = eventsByTask.get(event.task_id) ?? []
     list.push(event)
     eventsByTask.set(event.task_id, list)
@@ -35,9 +20,8 @@ export async function readAndMergeTasks(): Promise<DerivedTask[]> {
 
   const tasks: DerivedTask[] = []
 
-  for (const [task_id, events] of eventsByTask) {
-    // Sort events ascending by timestamp for deterministic merge
-    events.sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+  for (const [task_id, evs] of eventsByTask) {
+    evs.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
 
     let project = ""
     let skill = ""
@@ -51,7 +35,7 @@ export async function readAndMergeTasks(): Promise<DerivedTask[]> {
     const memories: MemoryEntry[] = []
     let status: TaskStatus = "in_progress"
 
-    for (const ev of events) {
+    for (const ev of evs) {
       switch (ev.event_type) {
         case "skill_started":
           if (ev.project) project = ev.project
@@ -89,14 +73,14 @@ export async function readAndMergeTasks(): Promise<DerivedTask[]> {
       }
     }
 
-    // Skip tasks with no started_at (malformed)
     if (!started_at) continue
 
-    // Mark stale: in_progress tasks that haven't completed within STALE_HOURS
     if (status === "in_progress") {
       const startedMs = new Date(started_at).getTime()
-      const staleMs = STALE_HOURS * 60 * 60 * 1000
-      if (Date.now() - startedMs > staleMs) {
+      const hours = staleHours ?? STALE_HOURS
+      const staleMs = hours * 60 * 60 * 1000
+      const currentTime = now ?? Date.now()
+      if (!Number.isNaN(startedMs) && currentTime - startedMs > staleMs) {
         status = "stale"
       }
     }
@@ -117,8 +101,65 @@ export async function readAndMergeTasks(): Promise<DerivedTask[]> {
     })
   }
 
-  // Sort by started_at descending (newest first)
-  tasks.sort((a, b) => b.started_at.localeCompare(a.started_at))
-
+  tasks.sort((a, b) => new Date(b.started_at).getTime() - new Date(a.started_at).getTime())
   return tasks
+}
+
+export async function readAndMergeTasks(overrideDbPath?: string): Promise<DerivedTask[]> {
+  const dbPath = overrideDbPath ?? DB_PATH
+  if (!existsSync(dbPath)) {
+    return []
+  }
+
+  try {
+    const db = new Database(dbPath, { readwrite: true, create: false })
+    try {
+      db.run(`
+        CREATE TABLE IF NOT EXISTS task_events (
+          task_id TEXT NOT NULL,
+          event_type TEXT NOT NULL,
+          timestamp TEXT NOT NULL,
+          project TEXT,
+          project_path TEXT,
+          skill TEXT,
+          title TEXT,
+          parent_task_id TEXT,
+          error TEXT,
+          pr_url TEXT,
+          pr_number INTEGER,
+          memory_id TEXT,
+          memory_title TEXT
+        )
+      `)
+      db.run(`CREATE INDEX IF NOT EXISTS idx_task_events_task_id ON task_events(task_id)`)
+      db.run(`CREATE INDEX IF NOT EXISTS idx_task_events_timestamp ON task_events(timestamp)`)
+
+      const query = db.query(`
+        SELECT
+          task_id,
+          event_type,
+          timestamp,
+          project,
+          project_path,
+          skill,
+          title,
+          parent_task_id,
+          error,
+          pr_url,
+          pr_number,
+          memory_id,
+          memory_title
+        FROM task_events
+        ORDER BY timestamp ASC
+      `)
+      const rows = query.all() as TaskEvent[]
+      query.finalize()
+      return mergeEvents(rows)
+    } finally {
+      db.close()
+    }
+  } catch (err) {
+    console.error("Failed to read tasks db:", err)
+    return []
+  }
 }

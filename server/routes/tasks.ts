@@ -6,8 +6,7 @@ const tasks = new Hono()
 
 tasks.get("/", async (c) => {
   const allTasks = await readAndMergeTasks()
-  const safeTasks = allTasks.map(({ ...task }) => task)
-  return c.json({ tasks: safeTasks })
+  return c.json({ tasks: allTasks })
 })
 
 // GET /api/tasks/:id/pr — fetch GitHub PR data for a task
